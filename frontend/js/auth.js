@@ -24,8 +24,7 @@
           tr('auth.aside.emp.p1', 'Đăng tin tuyển dụng trong vài phút'),
           tr('auth.aside.emp.p2', 'Quản lý hồ sơ ứng viên tập trung'),
           tr('auth.aside.emp.p3', 'Cộng đồng 12.000+ sinh viên')
-        ],
-        demo: 'employer1@gmail.com'
+        ]
       };
     }
     if (role === 'admin') {
@@ -36,8 +35,7 @@
           tr('auth.aside.adm.p1', 'Kiểm duyệt tin tuyển dụng'),
           tr('auth.aside.adm.p2', 'Quản lý người dùng'),
           tr('auth.aside.adm.p3', 'Theo dõi báo cáo hệ thống')
-        ],
-        demo: 'admin@gmail.com'
+        ]
       };
     }
     return {
@@ -47,8 +45,7 @@
         tr('auth.aside.stu.p1', 'Việc làm đã được xác minh'),
         tr('auth.aside.stu.p2', 'Lịch làm linh hoạt theo thời khoá biểu'),
         tr('auth.aside.stu.p3', 'Ứng tuyển nhanh chỉ với một CV')
-      ],
-      demo: 'student1@gmail.com'
+      ]
     };
   }
 
@@ -104,8 +101,6 @@
 
     $$('#form-signup [data-for]').forEach(function (f) { f.hidden = f.dataset.for !== state.role; });
 
-    var demo = $('#demo-fill');
-    demo.textContent = c.demo; demo.dataset.email = c.demo;
 
     var notice = qs.get('notice');
     $('#auth-notice').hidden = !notice || signup;
@@ -183,9 +178,6 @@
   });
   $('#role-seg').addEventListener('change', function (e) {
     state.role = e.target.value; render();
-  });
-  $('#demo-fill').addEventListener('click', function (e) {
-    $('#si-email').value = e.target.dataset.email; $('#si-password').value = '123456'; clearErrors();
   });
 
   function meter(pw) {

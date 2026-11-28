@@ -4,11 +4,12 @@ from fastapi import HTTPException, status
 from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
+from app.models.application import Application, AppStatusEnum
 from app.models.job import Job, JobStatusEnum
-from app.models.profile import EmployerProfile
+from app.models.profile import EmployerProfile, StudentProfile
 from app.models.report import Report, ReportStatusEnum, ReportTypeEnum
 from app.models.review import Review
-from app.models.user import User
+from app.models.user import RoleEnum, User
 from app.schemas.reviews import ReviewCreateSchema, ReviewOutSchema
 
 
@@ -35,11 +36,33 @@ def _get_job_or_404(db: Session, job_id: int) -> Job:
 
 
 def create_review(db: Session, review_data: ReviewCreateSchema) -> Review:
-    _get_user_or_404(db, review_data.reviewer_id, "người đánh giá")
+    reviewer = _get_user_or_404(db, review_data.reviewer_id, "người đánh giá")
     _get_user_or_404(db, review_data.target_id, "người được đánh giá")
 
     if review_data.job_id is not None:
         _get_job_or_404(db, review_data.job_id)
+
+    if reviewer.role == RoleEnum.STUDENT:
+        if review_data.job_id is None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Cần chỉ định công việc (job_id) đã được nhận để đánh giá",
+            )
+        accepted = (
+            db.query(Application)
+            .join(StudentProfile, Application.student_id == StudentProfile.id)
+            .filter(
+                StudentProfile.user_id == reviewer.id,
+                Application.job_id == review_data.job_id,
+                Application.status == AppStatusEnum.ACCEPTED,
+            )
+            .first()
+        )
+        if not accepted:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Chỉ được đánh giá khi đơn ứng tuyển của bạn đã được chấp nhận",
+            )
 
     dup_query = db.query(Review).filter(
         Review.reviewer_id == review_data.reviewer_id,

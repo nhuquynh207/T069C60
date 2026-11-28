@@ -321,10 +321,16 @@ def list_job_saves_api(
     summary="Lưu hoặc bỏ lưu công việc yêu thích",
     dependencies=[Depends(verify_student_or_internal)],
 )
-def toggle_job_save_api(db: DbSession, payload: dict = Body(...)):
+def toggle_job_save_api(
+    db: DbSession,
+    payload: dict = Body(...),
+    current_user: User | None = Depends(get_optional_user),
+):
     student_id = int(payload.get("student_id") or 1)
     job_id = int(payload.get("job_id") or 1)
-    saved = toggle_saved_job(db, student_id=student_id, job_id=job_id)
+    saved = toggle_saved_job(
+        db, student_id=student_id, job_id=job_id, acting_user=current_user
+    )
     return {"success": True, "saved": saved, "student_id": student_id, "job_id": job_id}
 
 
@@ -509,7 +515,7 @@ def update_job_api(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Chỉ Quản trị viên mới được duyệt tin tuyển dụng",
         )
-    job = update_job_service(db, job_id, job_data)
+    job = update_job_service(db, job_id, job_data, acting_user=current_user)
     return {"success": True, "job": JobOutSchema.model_validate(job)}
 
 
@@ -526,9 +532,15 @@ def delete_job_api(
     hard_delete: bool = Query(
         default=False, description="True để xóa hẳn khỏi bảng jobs"
     ),
+    current_user: User | None = Depends(get_optional_user),
 ):
     job_out, resolved_count = remove_job_by_id(
-        db, job_id, reason=reason, hard_delete=hard_delete, resolve_reports=False
+        db,
+        job_id,
+        reason=reason,
+        hard_delete=hard_delete,
+        resolve_reports=False,
+        acting_user=current_user,
     )
     return {
         "success": True,

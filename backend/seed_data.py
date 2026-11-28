@@ -584,9 +584,9 @@ def seed_database(db: Session) -> dict[str, int]:
         {
             "id": 2,
             "student_id": 2,
-            "file_name": "CV_TranThiBinh.docx",
+            "file_name": "CV_TranThiBinh.pdf",
             "file_url": "/uploads/sample_cv_lananh.pdf",
-            "file_type": FileTypeEnum.DOCX,
+            "file_type": FileTypeEnum.PDF,
             "is_default": True,
             "uploaded_at": datetime.fromisoformat("2026-10-22 09:00:00"),
         },

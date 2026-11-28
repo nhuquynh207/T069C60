@@ -9,6 +9,7 @@ from app.dependencies.middleware import (
     get_admin_user,
     get_current_user,
     get_employer_user,
+    get_optional_user,
     get_student_user,
     verify_admin_or_internal,
     verify_employer_or_internal,
@@ -244,12 +245,14 @@ def change_password_api(
     user_id: int,
     db: DbSession,
     payload: dict = Body(...),
+    current_user: User | None = Depends(get_optional_user),
 ):
     user = change_user_password(
         db,
         user_id,
         str(payload.get("current_password") or ""),
         str(payload.get("new_password") or ""),
+        acting_user=current_user,
     )
     return {"success": True, "user": UserOutSchema.model_validate(user)}
 

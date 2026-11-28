@@ -268,6 +268,7 @@
 
   function showTab(n) {
     currentActiveTab = Number(n);
+    try { sessionStorage.setItem('hg_tab_' + location.pathname, String(n)); } catch (x) {}
     tabs.forEach(function (t) { t.classList.toggle('active', t.dataset.tab === String(n)); });
     var found = false;
     views.forEach(function (v) {
@@ -305,6 +306,10 @@
   var params = new URLSearchParams(location.search);
   if (params.get('tab') !== null) {
     showTab(Number(params.get('tab')));
+  } else {
+    var savedTab = null;
+    try { savedTab = sessionStorage.getItem('hg_tab_' + location.pathname); } catch (x) {}
+    if (savedTab !== null) showTab(Number(savedTab));
   }
 
   /* =========================================================
@@ -817,7 +822,6 @@
       HG.write(SKILLS_CACHE, studentSkills);
       setSkillsPending(true);
       skillsVersion++;
-      scheduleSkillsSync();
     }
     /* Tự động đồng bộ (gom các thao tác liên tiếp trong 0,7 giây thành 1 request) */
     function scheduleSkillsSync() {
@@ -898,6 +902,7 @@
     profileView.addEventListener('click', function (e) {
       var del = e.target.closest('[data-del-skill]');
       if (del && skillsWrap && skillsWrap.contains(del)) {
+        e.preventDefault();
         var idx = Number(del.dataset.delSkill), name = studentSkills[idx];
         if (name === undefined) return;
         studentSkills.splice(idx, 1);
@@ -907,7 +912,7 @@
         return;
       }
       var chip = e.target.closest('[data-suggest-skill]');
-      if (chip && !chip.disabled) { addSkill(chip.dataset.suggestSkill); return; }
+      if (chip && !chip.disabled) { e.preventDefault(); addSkill(chip.dataset.suggestSkill); return; }
       if (e.target.closest('#add-skill-btn')) { e.preventDefault(); submitSkillInput(); }
     });
     if (skillIn) {
@@ -919,7 +924,7 @@
     /* Dữ liệu mới từ Backend (/api/bootstrap): nạp kỹ năng đã lưu trong DB; còn thay đổi chưa gửi → gửi lên */
     document.addEventListener('hg:synced', function () {
       if (skillsSyncing) return;
-      if (skillsPending()) { scheduleSkillsSync(); return; }
+      if (skillsPending()) return;
       var server = profileSkillsFromServer();
       if (server && server.join('\n') !== studentSkills.join('\n')) {
         studentSkills = server;
@@ -927,7 +932,6 @@
         renderSkills();
       }
     });
-    if (skillsPending()) scheduleSkillsSync();
 
     var profForm = $('student-profile-form');
     /* Người dùng đang sửa dở form hồ sơ -> không ghi đè ô nhập khi dữ liệu Backend đồng bộ về */
@@ -1509,11 +1513,16 @@
           if (!latest || statusName(latest.status_id) !== 'submitted') {
             showToast(tr('stu.withdraw_processed_err', 'Nhà tuyển dụng vừa xử lý đơn này nên không thể hủy nữa.'), 'error'); renderFullApps(); return;
           }
-          HG.busy(wBtn, function () {
-            HG.setAppStatus(aid, 6, { by: 'student' });
-            updateStudentStats(); renderFullApps();
-            showToast(tr('stu.withdrawn_toast', 'Đã hủy đơn ứng tuyển.'));
-          }, 700);
+          if (!window.HGApi) { showToast(tr('common.error_generic', 'Đã có lỗi xảy ra, vui lòng thử lại.'), 'error'); return; }
+          HG.busyAsync(wBtn, function () {
+            var me = HG.user();
+            return window.HGApi.updateApplicationStatus(aid, 'withdrawn', 'Sinh viên rút đơn ứng tuyển', me ? me.id : null)
+              .then(function () { return HG.syncFromBackend(); })
+              .then(function () {
+                updateStudentStats(); renderFullApps();
+                showToast(tr('stu.withdrawn_toast', 'Đã hủy đơn ứng tuyển.'));
+              });
+          });
         });
       });
     }
@@ -1675,16 +1684,22 @@
         e.preventDefault();
         var ins = pwForm.querySelectorAll('input[type=password]');
         [].forEach.call(ins, function (i) { i.classList.remove('invalid'); });
-        var r = HG.changePassword(ins[0].value, ins[1].value, ins[2].value);
-        if (r.error) { ins[r.field].classList.add('invalid'); ins[r.field].focus(); showToast(r.error, 'error'); return; }
-        showToast('Đã đổi mật khẩu thành công! Lần đăng nhập sau hãy dùng mật khẩu mới.');
-        pwForm.reset();
+        HG.changePassword(ins[0].value, ins[1].value, ins[2].value).then(function (r) {
+          if (r.error) { ins[r.field].classList.add('invalid'); ins[r.field].focus(); showToast(r.error, 'error'); return; }
+          showToast('Đã đổi mật khẩu thành công! Lần đăng nhập sau hãy dùng mật khẩu mới.');
+          pwForm.reset();
+        });
       });
     }
     var prefForm = $('pref-form');
     if (prefForm) {
+      var prefBoxes = prefForm.querySelectorAll('input[type=checkbox]');
+      var prefKey = 'hg_pref_' + user.id;
+      var savedPrefs = HG.read(prefKey, null);
+      if (Array.isArray(savedPrefs)) [].forEach.call(prefBoxes, function (b, i) { if (typeof savedPrefs[i] === 'boolean') b.checked = savedPrefs[i]; });
       prefForm.addEventListener('submit', function(e) {
         e.preventDefault();
+        HG.write(prefKey, [].map.call(prefBoxes, function (b) { return b.checked; }));
         showToast('Đã lưu tùy chọn thông báo & bảo mật!');
       });
     }
@@ -2641,10 +2656,11 @@
         e.preventDefault();
         var ins = empPw.querySelectorAll('input[type=password]');
         [].forEach.call(ins, function (i) { i.classList.remove('invalid'); });
-        var r = HG.changePassword(ins[0].value, ins[1].value, ins[2].value);
-        if (r.error) { ins[r.field].classList.add('invalid'); ins[r.field].focus(); showToast(r.error, 'error'); return; }
-        showToast('Đã đổi mật khẩu thành công! Lần đăng nhập sau hãy dùng mật khẩu mới.');
-        empPw.reset();
+        HG.changePassword(ins[0].value, ins[1].value, ins[2].value).then(function (r) {
+          if (r.error) { ins[r.field].classList.add('invalid'); ins[r.field].focus(); showToast(r.error, 'error'); return; }
+          showToast('Đã đổi mật khẩu thành công! Lần đăng nhập sau hãy dùng mật khẩu mới.');
+          empPw.reset();
+        });
       });
     }
     if (empPref) {

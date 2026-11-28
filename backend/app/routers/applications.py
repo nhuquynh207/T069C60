@@ -15,8 +15,13 @@ from fastapi import (
 from sqlalchemy.orm import Session
 
 from app.db.database import get_db
-from app.dependencies.middleware import verify_student_or_internal
+from app.dependencies.middleware import (
+    ensure_self_or_admin,
+    get_optional_user,
+    verify_student_or_internal,
+)
 from app.models.application import ApplicationStatusNameEnum, CV, CVFileTypeEnum
+from app.models.user import User
 from app.schemas.applications import (
     ApplicationCreateSchema,
     ApplicationStatusOutSchema,
@@ -77,6 +82,9 @@ def list_cvs(
     }
 
 
+MAX_CVS_PER_STUDENT = 5
+
+
 @router.post(
     "/api/cvs",
     status_code=status.HTTP_201_CREATED,
@@ -90,6 +98,11 @@ async def upload_cv_api(
     cv_file: Annotated[UploadFile | None, File()] = None,
     file_name: Annotated[str | None, Form()] = None,
 ):
+    if db.query(CV).filter(CV.student_id == student_id).count() >= MAX_CVS_PER_STUDENT:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Mỗi sinh viên chỉ được lưu tối đa {MAX_CVS_PER_STUDENT} CV",
+        )
     if cv_file is not None and cv_file.filename:
         orig_name, file_url, ftype = await save_cv_file(cv_file)
     else:
@@ -134,13 +147,18 @@ async def upload_cv_api(
     summary="Đặt CV làm mặc định cho sinh viên",
     dependencies=[Depends(verify_student_or_internal)],
 )
-def set_default_cv_api(cv_id: int, db: DbSession):
+def set_default_cv_api(
+    cv_id: int,
+    db: DbSession,
+    current_user: User | None = Depends(get_optional_user),
+):
     cv = db.query(CV).filter(CV.id == cv_id).first()
     if not cv:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Không tìm thấy CV (id = {cv_id})",
         )
+    ensure_self_or_admin(current_user, cv.student.user_id, "thao tác trên CV này")
     db.query(CV).filter(CV.student_id == cv.student_id).update(
         {CV.is_default: False}
     )
@@ -156,13 +174,18 @@ def set_default_cv_api(cv_id: int, db: DbSession):
     summary="Xóa CV của sinh viên",
     dependencies=[Depends(verify_student_or_internal)],
 )
-def delete_cv_api(cv_id: int, db: DbSession):
+def delete_cv_api(
+    cv_id: int,
+    db: DbSession,
+    current_user: User | None = Depends(get_optional_user),
+):
     cv = db.query(CV).filter(CV.id == cv_id).first()
     if not cv:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Không tìm thấy CV (id = {cv_id})",
         )
+    ensure_self_or_admin(current_user, cv.student.user_id, "xóa CV này")
     sid = cv.student_id
     was_default = cv.is_default
     db.delete(cv)
@@ -254,7 +277,17 @@ def apply_job_json(app_data: ApplicationCreateSchema, db: DbSession):
     if app_data.cv_id is None and not (
         app_data.cv_url and app_data.cv_url.strip()
     ):
-        app_data.cv_url = "/uploads/sample_cv_tai.pdf"
+        default_cv = (
+            db.query(CV)
+            .filter(CV.student_id == app_data.student_id, CV.is_default.is_(True))
+            .first()
+        )
+        if default_cv is None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Sinh viên chưa có CV hợp lệ. Vui lòng tải lên CV hoặc chọn cv_id.",
+            )
+        app_data.cv_id = default_cv.id
     application = create_application(
         db=db,
         job_id=app_data.job_id,
@@ -337,13 +370,15 @@ def update_application_status(
     application_id: int,
     status_data: StatusUpdateSchema,
     db: DbSession,
+    current_user: User | None = Depends(get_optional_user),
 ):
     app = update_application_status_service(
         db,
         application_id,
         status_data.status,
-        changed_by=status_data.changed_by,
+        changed_by=current_user.id if current_user is not None else status_data.changed_by,
         note=status_data.note,
+        acting_user=current_user,
     )
     return {
         "success": True,

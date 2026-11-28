@@ -1,3 +1,5 @@
+import os
+
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
@@ -8,6 +10,22 @@ from app.models.user import RoleEnum, User, UserStatusEnum
 
 security = HTTPBearer()
 optional_security = HTTPBearer(auto_error=False)
+
+
+# STRICT_AUTH=1 (đặt trong backend/.env khi mở Backend ra Internet qua tunnel/server):
+# request KHÔNG kèm Bearer Token sẽ bị từ chối ở các endpoint "*_or_internal".
+# Mặc định tắt -> giữ nguyên hành vi cũ cho kiểm thử & Swagger khi chạy local.
+def _strict_auth_enabled() -> bool:
+    return os.environ.get("STRICT_AUTH", "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def _reject_anonymous_if_strict(current_user: User | None) -> None:
+    if current_user is None and _strict_auth_enabled():
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Not authenticated",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
 
 
 def _get_user_by_email(email: str, db: Session) -> User | None:
@@ -107,6 +125,7 @@ def get_admin_user(current_user: User = Depends(get_current_user)) -> User:
 def verify_student_or_internal(
     current_user: User | None = Depends(get_optional_user),
 ) -> User | None:
+    _reject_anonymous_if_strict(current_user)
     if current_user is not None and current_user.role not in (
         RoleEnum.STUDENT,
         RoleEnum.ADMIN,
@@ -121,6 +140,7 @@ def verify_student_or_internal(
 def verify_employer_or_internal(
     current_user: User | None = Depends(get_optional_user),
 ) -> User | None:
+    _reject_anonymous_if_strict(current_user)
     if current_user is not None and current_user.role not in (
         RoleEnum.EMPLOYER,
         RoleEnum.RECRUITER,
@@ -136,6 +156,7 @@ def verify_employer_or_internal(
 def verify_admin_or_internal(
     current_user: User | None = Depends(get_optional_user),
 ) -> User | None:
+    _reject_anonymous_if_strict(current_user)
     if current_user is not None and current_user.role != RoleEnum.ADMIN:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -155,6 +176,7 @@ def ensure_self_or_admin(
     Request không kèm token vẫn được giữ nguyên hành vi cũ (dùng nội bộ / Swagger)
     để không phá vỡ các bài kiểm thử và luồng tích hợp hiện có.
     """
+    _reject_anonymous_if_strict(current_user)
     if current_user is None or current_user.role == RoleEnum.ADMIN:
         return
     if owner_user_id is None or current_user.id != owner_user_id:

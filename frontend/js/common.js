@@ -156,20 +156,21 @@ if (!window.HGApi && typeof document !== 'undefined') {
   /* ---- Đổi mật khẩu: kiểm tra mật khẩu cũ, độ dài, khớp xác nhận; đồng bộ tới Backend API ---- */
   HG.changePassword = function (cur, next, confirm) {
     var u = HG.user();
-    if (!u) return { error: tr('common.pw_err_session', 'Phiên đăng nhập đã hết, hãy đăng nhập lại.'), field: 0 };
-    if (!cur) return { error: tr('common.pw_err_cur_req', 'Vui lòng nhập mật khẩu hiện tại.'), field: 0 };
-    if (u.password && cur !== u.password) return { error: tr('common.pw_err_cur_wrong', 'Mật khẩu hiện tại không đúng.'), field: 0 };
-    if (!next) return { error: tr('common.pw_err_new_req', 'Vui lòng nhập mật khẩu mới.'), field: 1 };
-    if (next.length < 6) return { error: tr('common.pw_err_new_len', 'Mật khẩu mới cần ít nhất 6 ký tự.'), field: 1 };
-    if (!/[A-Za-z]/.test(next) || !/\d/.test(next)) return { error: tr('common.pw_err_new_alnum', 'Mật khẩu mới cần có cả chữ và số.'), field: 1 };
-    if (next === cur) return { error: tr('common.pw_err_new_same', 'Mật khẩu mới phải khác mật khẩu hiện tại.'), field: 1 };
-    if (next !== confirm) return { error: tr('common.pw_err_conf_mismatch', 'Mật khẩu xác nhận không khớp.'), field: 2 };
-    var o = HG.read('hg_pw_overrides', {}); o[u.id] = next; HG.write('hg_pw_overrides', o);
-    u.password = next;
-    if (window.HGApi) {
-      window.HGApi.changePassword(u.id, cur, next).catch(function () {});
-    }
-    return { ok: true };
+    if (!u) return Promise.resolve({ error: tr('common.pw_err_session', 'Phiên đăng nhập đã hết, hãy đăng nhập lại.'), field: 0 });
+    if (!cur) return Promise.resolve({ error: tr('common.pw_err_cur_req', 'Vui lòng nhập mật khẩu hiện tại.'), field: 0 });
+    if (!next) return Promise.resolve({ error: tr('common.pw_err_new_req', 'Vui lòng nhập mật khẩu mới.'), field: 1 });
+    if (next.length < 6) return Promise.resolve({ error: tr('common.pw_err_new_len', 'Mật khẩu mới cần ít nhất 6 ký tự.'), field: 1 });
+    if (!/[A-Za-z]/.test(next) || !/\d/.test(next)) return Promise.resolve({ error: tr('common.pw_err_new_alnum', 'Mật khẩu mới cần có cả chữ và số.'), field: 1 });
+    if (next === cur) return Promise.resolve({ error: tr('common.pw_err_new_same', 'Mật khẩu mới phải khác mật khẩu hiện tại.'), field: 1 });
+    if (next !== confirm) return Promise.resolve({ error: tr('common.pw_err_conf_mismatch', 'Mật khẩu xác nhận không khớp.'), field: 2 });
+    if (!window.HGApi) return Promise.resolve({ error: tr('common.error_generic', 'Đã có lỗi xảy ra, vui lòng thử lại.'), field: 0 });
+    return window.HGApi.changePassword(u.id, cur, next).then(function () {
+      var o = HG.read('hg_pw_overrides', {}); o[u.id] = next; HG.write('hg_pw_overrides', o);
+      u.password = next;
+      return { ok: true };
+    }, function (err) {
+      return { error: (err && err.message) || tr('common.error_generic', 'Đã có lỗi xảy ra, vui lòng thử lại.'), field: 0 };
+    });
   };
 
   /* ================= Thông báo (lưu bền, cập nhật gần thời gian thực) ================= */

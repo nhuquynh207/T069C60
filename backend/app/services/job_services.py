@@ -53,6 +53,20 @@ def _get_job_or_404(db: Session, job_id: int) -> Job:
     return job
 
 
+def _ensure_job_owner(job: Job, acting_user: User | None) -> None:
+    if acting_user is None or acting_user.role == RoleEnum.ADMIN:
+        return
+    owner_ids = {
+        job.employer_id,
+        job.recruiter.user_id if job.recruiter else None,
+    }
+    if acting_user.id not in owner_ids:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Bạn chỉ có thể thao tác trên tin tuyển dụng của chính mình",
+        )
+
+
 # ═══════════════════════ CATEGORY ═══════════════════════
 def get_all_categories(db: Session) -> list[JobCategory]:
     return db.query(JobCategory).order_by(JobCategory.id.asc()).all()
@@ -445,9 +459,13 @@ def get_jobs_v1(
 
 
 def update_job(
-    db: Session, job_id: int, job_data: JobUpdateSchema
+    db: Session,
+    job_id: int,
+    job_data: JobUpdateSchema,
+    acting_user: User | None = None,
 ) -> Job:
     job = _get_job_or_404(db, job_id)
+    _ensure_job_owner(job, acting_user)
     if job.status == JobStatusEnum.REJECTED and job_data.status is None:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -541,9 +559,11 @@ def remove_job_by_id(
     reason: str | None = None,
     hard_delete: bool = False,
     resolve_reports: bool = True,
+    acting_user: User | None = None,
 ) -> tuple[JobOutSchema, int]:
     """Gỡ tin vi phạm (chuyển status='rejected' hoặc xóa hẳn khi hard_delete=True)."""
     job = _get_job_or_404(db, job_id)
+    _ensure_job_owner(job, acting_user)
     final_reason = (reason or "").strip() or "Vi phạm quy định đăng tin của hệ thống"
 
     if not hard_delete and job.status == JobStatusEnum.REJECTED:
@@ -600,8 +620,28 @@ def save_job(db: Session, student_id: int, job_id: int) -> JobSave:
     return saved
 
 
-def toggle_saved_job(db: Session, student_id: int, job_id: int) -> bool:
+def toggle_saved_job(
+    db: Session,
+    student_id: int,
+    job_id: int,
+    acting_user: User | None = None,
+) -> bool:
     _get_job_or_404(db, job_id)
+    if acting_user is not None and acting_user.role != RoleEnum.ADMIN:
+        own_profile = (
+            db.query(StudentProfile)
+            .filter(StudentProfile.user_id == acting_user.id)
+            .first()
+        )
+        if (
+            acting_user.role != RoleEnum.STUDENT
+            or own_profile is None
+            or own_profile.id != student_id
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Bạn chỉ có thể lưu hoặc bỏ lưu công việc trong danh sách của chính mình",
+            )
     existing = (
         db.query(JobSave)
         .filter(JobSave.student_id == student_id, JobSave.job_id == job_id)

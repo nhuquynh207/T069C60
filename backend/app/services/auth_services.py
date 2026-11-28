@@ -13,6 +13,8 @@ from app.models.profile import AdminProfile, EmployerProfile, StudentProfile
 from app.models.user import RoleEnum, User, UserStatusEnum
 from app.schemas.users import LoginUser, RegisterForm
 
+PUBLIC_SIGNUP_ROLES = (RoleEnum.STUDENT, RoleEnum.EMPLOYER)
+
 
 def get_user_by_email(email: str, db: Session) -> User | None:
     return db.query(User).filter(User.email == email).first()
@@ -60,6 +62,12 @@ def register_user(user: RegisterForm, db: Session) -> User:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Vai trò (role) không hợp lệ, chỉ chấp nhận: student, employer, recruiter, admin",
+        )
+
+    if assigned_role not in PUBLIC_SIGNUP_ROLES:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Chỉ được đăng ký tài khoản sinh viên hoặc nhà tuyển dụng",
         )
 
     now = datetime.now()

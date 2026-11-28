@@ -327,8 +327,10 @@ var reports = window.reports = [];
     return (p[0].charAt(0) + (p.length > 1 ? p[p.length - 1].charAt(0) : '')).toUpperCase();
   }
 
+  function renderHeaderAuth() {
   var actions = document.getElementById('header-actions'), me = HG.user();
-  if (actions && me) {
+  if (actions && me && !actions.dataset.authRendered) {
+    actions.dataset.authRendered = '1';
     var tr = function (k, fb) { return typeof window.t === 'function' ? window.t(k) : fb; };
     var roleKey = 'nav.role.' + me.role;
     var roleLabel = tr(roleKey, { student: 'Sinh viên', employer: 'Nhà tuyển dụng', admin: 'Quản trị viên' }[me.role] || me.role);
@@ -481,6 +483,9 @@ var reports = window.reports = [];
       }
     }
   }
+  }
+  renderHeaderAuth();
+  document.addEventListener('hg:synced', renderHeaderAuth);
   /* ---- Hamburger menu (≤768px): mở/đóng mượt, đóng khi chọn link, chạm ra ngoài, nhấn Esc hoặc xoay ngang màn hình ---- */
   var toggle = document.getElementById('menu-toggle');
   var mainNav = document.querySelector('.header-inner nav');

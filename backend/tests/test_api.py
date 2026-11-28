@@ -420,13 +420,20 @@ class HourglassMergedAPITest(unittest.TestCase):
         )
         self.assertEqual(code_self, 422)
 
+        code_acc, _ = request_json(
+            "PATCH",
+            "/api/applications/3/status",
+            {"status": "accepted", "note": "Da duoc nhan"},
+        )
+        self.assertEqual(code_acc, 200)
+
         code, res = request_json(
             "POST",
             "/api/reviews",
             {
                 "reviewer_id": 3,
                 "target_id": 4,
-                "job_id": 1,
+                "job_id": 3,
                 "rating": 4,
                 "comment": "Moi truong tot",
             },

@@ -7,6 +7,7 @@ from app.core.security import hashed_password, verify_password
 from app.core.skills import dump_skills, normalize_skills
 from app.models.profile import AdminProfile, EmployerProfile, StudentProfile
 from app.models.user import RoleEnum, User, UserStatusEnum
+from app.services.auth_services import PUBLIC_SIGNUP_ROLES
 from app.schemas.users import (
     EmployerProfileUpdate,
     StudentProfileOutSchema,
@@ -263,6 +264,11 @@ def update_employer_profile_by_id(
 
 # ═══════════════════════ USERS & CATALOGS (Tích hợp Nhánh A & B) ════
 def create_user(db: Session, user_data: UserCreateSchema) -> User:
+    if user_data.role not in PUBLIC_SIGNUP_ROLES:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Chỉ được đăng ký tài khoản sinh viên hoặc nhà tuyển dụng",
+        )
     existing = db.query(User).filter(User.email == user_data.email).first()
     if existing:
         raise HTTPException(
@@ -356,8 +362,17 @@ def get_user_by_id(user_id_or_db, db_or_user_id=None) -> User:
 
 
 def change_user_password(
-    db: Session, user_id: int, current_password: str, new_password: str
+    db: Session,
+    user_id: int,
+    current_password: str,
+    new_password: str,
+    acting_user: User | None = None,
 ) -> User:
+    if acting_user is not None and acting_user.id != user_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Bạn chỉ có thể đổi mật khẩu của chính mình",
+        )
     user = _get_user_or_404(db, user_id)
     if not verify_password(current_password, user.hashed_password):
         raise HTTPException(

@@ -102,6 +102,7 @@ def _get_application_or_404(db: Session, application_id: int) -> Application:
             joinedload(Application.student),
             joinedload(Application.job).joinedload(Job.recruiter),
         )
+        .populate_existing()
         .filter(Application.id == application_id)
         .first()
     )
@@ -246,7 +247,7 @@ def validate_application_eligibility(
         )
         .first()
     )
-    if duplicate:
+    if duplicate and duplicate.status != AppStatusEnum.WITHDRAWN:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Sinh viên đã nộp hồ sơ cho công việc này trước đó",
@@ -290,18 +291,32 @@ def create_application(
         db.flush()
         resolved_cv_id = new_cv.id
 
-    new_app = Application(
-        student_id=student_id,
-        job_id=job_id,
-        cv_id=resolved_cv_id,
-        status_id=submitted_status.id,
-        status=AppStatusEnum.SUBMITTED,
-        cover_letter=cover_letter,
-        applied_at=now,
-        created_at=now,
-        updated_at=now,
+    new_app = (
+        db.query(Application)
+        .filter(Application.job_id == job_id, Application.student_id == student_id)
+        .first()
     )
-    db.add(new_app)
+    if new_app is not None:
+        new_app.cv_id = resolved_cv_id
+        new_app.status_id = submitted_status.id
+        new_app.status = AppStatusEnum.SUBMITTED
+        new_app.cover_letter = cover_letter
+        new_app.applied_at = now
+        new_app.reviewed_at = None
+        new_app.updated_at = now
+    else:
+        new_app = Application(
+            student_id=student_id,
+            job_id=job_id,
+            cv_id=resolved_cv_id,
+            status_id=submitted_status.id,
+            status=AppStatusEnum.SUBMITTED,
+            cover_letter=cover_letter,
+            applied_at=now,
+            created_at=now,
+            updated_at=now,
+        )
+        db.add(new_app)
     db.flush()
 
     db.add(
@@ -370,14 +385,47 @@ def get_application_logs(
     )
 
 
+def _ensure_status_permission(
+    app: Application,
+    acting_user: User | None,
+    new_status: ApplicationStatusNameEnum,
+) -> None:
+    if acting_user is None or acting_user.role == RoleEnum.ADMIN:
+        return
+    if acting_user.role == RoleEnum.STUDENT:
+        if (
+            app.student is not None
+            and app.student.user_id == acting_user.id
+            and new_status == ApplicationStatusNameEnum.WITHDRAWN
+        ):
+            return
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Sinh viên chỉ được rút đơn ứng tuyển của chính mình",
+        )
+    if acting_user.role in (RoleEnum.EMPLOYER, RoleEnum.RECRUITER):
+        owner_ids = {
+            app.job.employer_id,
+            app.job.recruiter.user_id if app.job.recruiter else None,
+        }
+        if acting_user.id in owner_ids:
+            return
+    raise HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail="Bạn không có quyền cập nhật trạng thái đơn ứng tuyển này",
+    )
+
+
 def update_application_status(
     db: Session,
     application_id: int,
     new_status: ApplicationStatusNameEnum,
     changed_by: int | None = None,
     note: str | None = None,
+    acting_user: User | None = None,
 ) -> Application:
     app = _get_application_or_404(db, application_id)
+    _ensure_status_permission(app, acting_user, new_status)
     if app.job.status == JobStatusEnum.REJECTED:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
